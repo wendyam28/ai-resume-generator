@@ -1,0 +1,237 @@
+// AI Resume & Cover Letter Generator
+// Single-file React component (default export) using Tailwind CSS.
+// Usage:
+// 1) Drop this file into a React app that supports Tailwind (or add Tailwind CDN in your index.html).
+// 2) Provide an API endpoint at /api/generate that proxies requests to your preferred LLM (OpenAI, etc.).
+//    The endpoint should accept POST JSON: {type: 'resume'|'cover', profile: {...}, jobDescription: string, template: string}
+//    and return { text: string }.
+// 3) If you don't have an API, the component will fall back to a local templating generator (basic).
+// 4) To enable PDF export, install html2canvas + jspdf or use the provided simple print-to-PDF button.
+
+import React, { useState } from 'react';
+
+export default function AIResumeCoverGenerator() {
+  const [profile, setProfile] = useState({
+    fullName: '',
+    title: '',
+    email: '',
+    phone: '',
+    location: '',
+    summary: '',
+    experience: [
+      { company: '', role: '', start: '', end: '', bullets: [''] }
+    ],
+    education: [{ school: '', degree: '', year: '' }],
+    skills: ''
+  });
+
+  const [jobDescription, setJobDescription] = useState('');
+  const [template, setTemplate] = useState('professional');
+  const [generating, setGenerating] = useState(false);
+  const [resumeText, setResumeText] = useState('');
+  const [coverText, setCoverText] = useState('');
+  const [error, setError] = useState(null);
+
+  function updateProfile(path, value) {
+    // shallow path updates only for top-level keys
+    setProfile(prev => ({ ...prev, [path]: value }));
+  }
+
+  function updateExperience(idx, field, value) {
+    setProfile(prev => {
+      const experience = prev.experience.map((ex, i) => i === idx ? { ...ex, [field]: value } : ex);
+      return { ...prev, experience };
+    });
+  }
+
+  function updateExperienceBullet(idx, bIdx, value) {
+    setProfile(prev => {
+      const experience = prev.experience.map((ex, i) => {
+        if (i !== idx) return ex;
+        const bullets = ex.bullets.map((b, bi) => bi === bIdx ? value : b);
+        return { ...ex, bullets };
+      });
+      return { ...prev, experience };
+    });
+  }
+
+  function addExperience() {
+    setProfile(prev => ({ ...prev, experience: [...prev.experience, { company: '', role: '', start: '', end: '', bullets: [''] }] }));
+  }
+
+  function addBullet(idx) {
+    setProfile(prev => {
+      const experience = prev.experience.map((ex, i) => i === idx ? { ...ex, bullets: [...ex.bullets, ''] } : ex);
+      return { ...prev, experience };
+    });
+  }
+
+  function removeExperience(idx) {
+    setProfile(prev => ({ ...prev, experience: prev.experience.filter((_, i) => i !== idx) }));
+  }
+
+  async function generate(type) {
+    setError(null);
+    setGenerating(true);
+    try {
+      // Try server API first
+      const payload = { type, profile, jobDescription, template };
+      const res = await fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (type === 'resume') setResumeText(data.text || data.result || '');
+        else setCoverText(data.text || data.result || '');
+      } else {
+        // fall back to local generator
+        const text = localGenerate(type, profile, jobDescription, template);
+        if (type === 'resume') setResumeText(text);
+        else setCoverText(text);
+      }
+    } catch (e) {
+      // fallback local
+      const text = localGenerate(type, profile, jobDescription, template);
+      if (type === 'resume') setResumeText(text);
+      else setCoverText(text);
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  function localGenerate(type, profile, jobDescription, template) {
+    // Simple deterministic template generator for offline use.
+    const header = `${profile.fullName}\n${profile.title}\n${profile.email} • ${profile.phone} • ${profile.location}`;
+
+    if (type === 'resume') {
+      const expText = profile.experience.map(ex => {
+        const bullets = ex.bullets.filter(Boolean).map(b => `- ${b}`).join('\n');
+        return `${ex.role} — ${ex.company} (${ex.start} - ${ex.end})\n${bullets}`;
+      }).join('\n\n');
+
+      const education = profile.education.map(ed => `${ed.degree}, ${ed.school} — ${ed.year}`).join('\n');
+
+      return `${header}\n\nSummary\n${profile.summary}\n\nExperience\n${expText}\n\nEducation\n${education}\n\nSkills\n${profile.skills}`;
+    }
+
+    // cover letter
+    const intro = `Dear Hiring Manager,\n\nI am excited to apply for the position${profile.title ? ` of ${profile.title}` : ''} at your company.`;
+    const body = `With experience at ${profile.experience.map(e => e.company).filter(Boolean).slice(0,2).join(' and ')}, I bring the following strengths:\n- ${profile.skills.split(',').slice(0,5).map(s => s.trim()).join('\n- ')}`;
+    const closing = `\n\nI believe my background makes me an excellent fit. Thank you for considering my application.\n\nSincerely,\n${profile.fullName}`;
+    return `${intro}\n\n${body}\n\n${closing}`;
+  }
+
+  function exportToPDF(id = 'output') {
+    // Simple window.print fallback. For production, integrate html2canvas + jsPDF.
+    const printWindow = window.open('', '_blank', 'width=800,height=900');
+    const content = document.getElementById(id).innerHTML;
+    printWindow.document.write(`<html><head><title>Export</title><style>body{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial;margin:20px} pre{white-space:pre-wrap;word-wrap:break-word}</style></head><body>${content}</body></html>`);
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => printWindow.print(), 300);
+  }
+
+  return (
+    <div className="max-w-6xl mx-auto p-6">
+      <h1 className="text-3xl font-bold mb-4">AI Resume & Cover Letter Generator</h1>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="md:col-span-1 p-4 border rounded-lg">
+          <h2 className="font-semibold mb-2">Profile</h2>
+          <label className="block text-sm">Full name</label>
+          <input className="w-full p-2 border rounded mb-2" value={profile.fullName} onChange={e => updateProfile('fullName', e.target.value)} />
+          <label className="block text-sm">Title / Target role</label>
+          <input className="w-full p-2 border rounded mb-2" value={profile.title} onChange={e => updateProfile('title', e.target.value)} />
+          <label className="block text-sm">Email</label>
+          <input className="w-full p-2 border rounded mb-2" value={profile.email} onChange={e => updateProfile('email', e.target.value)} />
+          <label className="block text-sm">Phone</label>
+          <input className="w-full p-2 border rounded mb-2" value={profile.phone} onChange={e => updateProfile('phone', e.target.value)} />
+          <label className="block text-sm">Location</label>
+          <input className="w-full p-2 border rounded mb-2" value={profile.location} onChange={e => updateProfile('location', e.target.value)} />
+          <label className="block text-sm">Summary</label>
+          <textarea className="w-full p-2 border rounded mb-2" rows={4} value={profile.summary} onChange={e => updateProfile('summary', e.target.value)} />
+
+          <label className="block text-sm">Skills (comma separated)</label>
+          <input className="w-full p-2 border rounded mb-2" value={profile.skills} onChange={e => updateProfile('skills', e.target.value)} />
+
+          <label className="block text-sm">Job description (optional)</label>
+          <textarea className="w-full p-2 border rounded mb-2" rows={6} value={jobDescription} onChange={e => setJobDescription(e.target.value)} placeholder="Paste the job description to tailor outputs" />
+
+          <label className="block text-sm">Template</label>
+          <select className="w-full p-2 border rounded mb-4" value={template} onChange={e => setTemplate(e.target.value)}>
+            <option value="professional">Professional</option>
+            <option value="creative">Creative</option>
+            <option value="executive">Executive</option>
+          </select>
+
+          <div className="flex gap-2">
+            <button className="px-4 py-2 bg-blue-600 text-white rounded" onClick={() => generate('resume')} disabled={generating}>{generating ? 'Generating...' : 'Generate Resume'}</button>
+            <button className="px-4 py-2 bg-green-600 text-white rounded" onClick={() => generate('cover')} disabled={generating}>{generating ? 'Generating...' : 'Generate Cover Letter'}</button>
+          </div>
+          {error && <p className="text-red-600 mt-2">{error}</p>}
+        </div>
+
+        <div className="md:col-span-2 p-4 border rounded-lg">
+          <h2 className="font-semibold mb-2">Experience</h2>
+          {profile.experience.map((ex, idx) => (
+            <div key={idx} className="mb-3 p-3 border rounded">
+              <div className="flex justify-between items-center">
+                <strong>Role #{idx + 1}</strong>
+                <div className="flex gap-2">
+                  <button className="text-sm text-red-600" onClick={() => removeExperience(idx)}>Remove</button>
+                  <button className="text-sm" onClick={() => addBullet(idx)}>+ Bullet</button>
+                </div>
+              </div>
+              <input className="w-full p-2 border rounded my-1" placeholder="Role" value={ex.role} onChange={e => updateExperience(idx, 'role', e.target.value)} />
+              <input className="w-full p-2 border rounded my-1" placeholder="Company" value={ex.company} onChange={e => updateExperience(idx, 'company', e.target.value)} />
+              <div className="grid grid-cols-2 gap-2">
+                <input className="p-2 border rounded" placeholder="Start" value={ex.start} onChange={e => updateExperience(idx, 'start', e.target.value)} />
+                <input className="p-2 border rounded" placeholder="End" value={ex.end} onChange={e => updateExperience(idx, 'end', e.target.value)} />
+              </div>
+              <div className="mt-2">
+                {ex.bullets.map((b, bi) => (
+                  <textarea key={bi} className="w-full p-2 border rounded mb-1" rows={2} value={b} onChange={e => updateExperienceBullet(idx, bi, e.target.value)} />
+                ))}
+              </div>
+            </div>
+          ))}
+          <button className="px-3 py-1 border rounded" onClick={addExperience}>Add Experience</button>
+
+          <div className="mt-6">
+            <h3 className="font-semibold">Outputs</h3>
+            <div id="output" className="mt-3">
+              <div className="mb-4">
+                <div className="flex justify-between items-center">
+                  <h4 className="font-medium">Resume Preview</h4>
+                  <div className="flex gap-2">
+                    <button className="text-sm px-2 py-1 border rounded" onClick={() => exportToPDF('resume-output')}>Export Resume (PDF)</button>
+                    <button className="text-sm px-2 py-1 border rounded" onClick={() => navigator.clipboard.writeText(resumeText)}>Copy</button>
+                  </div>
+                </div>
+                <pre id="resume-output" className="mt-2 whitespace-pre-wrap bg-gray-50 p-4 rounded border h-56 overflow-auto">{resumeText || 'Your generated resume will appear here.'}</pre>
+              </div>
+
+              <div>
+                <div className="flex justify-between items-center">
+                  <h4 className="font-medium">Cover Letter Preview</h4>
+                  <div className="flex gap-2">
+                    <button className="text-sm px-2 py-1 border rounded" onClick={() => exportToPDF('cover-output')}>Export Cover Letter (PDF)</button>
+                    <button className="text-sm px-2 py-1 border rounded" onClick={() => navigator.clipboard.writeText(coverText)}>Copy</button>
+                  </div>
+                </div>
+                <pre id="cover-output" className="mt-2 whitespace-pre-wrap bg-gray-50 p-4 rounded border h-56 overflow-auto">{coverText || 'Your generated cover letter will appear here.'}</pre>
+              </div>
+            </div>
+
+            <div className="mt-4 text-sm text-gray-600">
+              <p>Notes: For best results, provide a detailed job description and specific bullets in your experience. Connect this UI to an LLM-backed API at <code>/api/generate</code> for tailored, higher-quality output.</p>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  );
+}
