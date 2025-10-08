@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Resume AI Generator</title>
+  <style>
+    body { font-family: Arial; padding: 20px; }
+    input, textarea { width: 100%; margin-bottom: 10px; }
+    button { padding: 10px 20px; }
+    #output { margin-top: 20px; white-space: pre-wrap; background: #f9f9f9; padding: 10px; }
+  </style>
+</head>
+<body>
+  <h1>Resume AI Generator</h1>
+  <input id="name" placeholder="Your Name" />
+  <input id="job" placeholder="Target Job Title" />
+  <textarea id="summary" placeholder="Summary/About Me"></textarea>
+  <textarea id="experience" placeholder="Work Experience"></textarea>
+  <textarea id="skills" placeholder="Skills (comma-separated)"></textarea>
+  <textarea id="education" placeholder="Education"></textarea>
+  <button onclick="generateResume()">Generate Resume</button>
+
+  <div id="output"></div>
+
+  <script>
+    async function generateResume() {
+      const data = {
+        name: document.getElementById('name').value,
+        job: document.getElementById('job').value,
+        summary: document.getElementById('summary').value,
+        experience: document.getElementById('experience').value,
+        skills: document.getElementById('skills').value,
+        education: document.getElementById('education').value
+      };
+
+      const response = await fetch('/generate-resume', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+
+      const result = await response.json();
+      document.getElementById('output').innerText = result.resume;
+    }
+  </script>
+</body>
+</html>
